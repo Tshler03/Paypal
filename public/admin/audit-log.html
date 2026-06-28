@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Audit log — PayClone Admin</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand-mark">PayClone <span class="tag">ADMIN</span></div>
+      <div class="nav-section-label">Overview</div>
+      <a href="/admin/dashboard.html" class="nav-link">⌂ Dashboard</a>
+      <div class="nav-section-label">Operations</div>
+      <a href="/admin/users.html" class="nav-link">◯ Users</a>
+      <a href="/admin/transactions.html" class="nav-link">≡ Transactions</a>
+      <a href="/admin/tickets.html" class="nav-link">◎ Support tickets</a>
+      <div class="nav-section-label">System</div>
+      <a href="/admin/audit-log.html" class="nav-link active">▤ Audit log</a>
+      <a href="/admin/admins.html" class="nav-link">⚙ Admin team</a>
+      <div class="sidebar-footer">
+        <div id="adminInfo" style="font-size:12.5px; color:#8B92A0; margin-bottom:10px;"></div>
+        <a href="#" id="logoutBtn" class="nav-link">⏻ Sign out</a>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <h1 class="page-title">Audit log</h1>
+      <p class="page-sub">Every administrative action, fully traceable. Read-only.</p>
+
+      <div class="card-flat" id="logTable">
+        <div class="empty-state"><div class="spinner"></div></div>
+      </div>
+    </main>
+  </div>
+
+  <script src="api.js"></script>
+  <script>
+    requireAuth();
+    const admin = getAdmin();
+    if (admin) document.getElementById('adminInfo').innerHTML = `<strong style="color:#fff;">${admin.name}</strong><br>${admin.role.replace('_',' ')}`;
+
+    const actionLabels = {
+      update_user_status: 'Updated user status',
+      adjust_balance: 'Adjusted balance',
+      reverse_transaction: 'Reversed transaction',
+      reply_ticket: 'Replied to ticket',
+      update_ticket: 'Updated ticket',
+      create_admin: 'Created admin'
+    };
+
+    async function load() {
+      try {
+        const { logs } = await api('/audit-logs');
+        render(logs);
+      } catch (err) {
+        if (err.message.includes('Invalid or expired')) { logout(); return; }
+        showToast(err.message, 'error');
+      }
+    }
+
+    function render(logs) {
+      const box = document.getElementById('logTable');
+      if (!logs.length) { box.innerHTML = `<div class="empty-state"><div class="icon">▤</div>No actions logged yet.</div>`; return; }
+      box.innerHTML = `<table>
+        <thead><tr><th>Admin</th><th>Action</th><th>Target</th><th>Details</th><th>When</th></tr></thead>
+        <tbody>${logs.map(l => `
+          <tr>
+            <td><strong>${escapeHtml(l.admin_name || 'System')}</strong></td>
+            <td>${actionLabels[l.action] || l.action}</td>
+            <td class="mono">${l.target_type ? `${l.target_type} #${l.target_id}` : '—'}</td>
+            <td style="color:var(--graphite-500); font-size:12.5px; max-width:280px;">${detailsHtml(l.details)}</td>
+            <td style="color:var(--graphite-500);">${formatDate(l.created_at)}</td>
+          </tr>
+        `).join('')}</tbody>
+      </table>`;
+    }
+
+    function detailsHtml(details) {
+      if (!details) return '—';
+      try {
+        const obj = JSON.parse(details);
+        return escapeHtml(Object.entries(obj).map(([k,v]) => `${k}: ${v}`).join(', '));
+      } catch { return escapeHtml(details); }
+    }
+
+    document.getElementById('logoutBtn').addEventListener('click', (e) => { e.preventDefault(); logout(); });
+    load();
+  </script>
+</body>
+</html>

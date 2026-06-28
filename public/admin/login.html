@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Admin login — PayClone</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div style="min-height:100vh; display:flex; align-items:center; justify-content:center; background: var(--graphite-900); padding:20px;">
+    <div style="width:380px; max-width:100%;">
+      <div style="display:flex; align-items:center; gap:8px; justify-content:center; margin-bottom:26px; color:#fff; font-family:var(--font-display); font-weight:700; font-size:19px;">
+        PayClone <span style="font-size:10px; font-weight:700; letter-spacing:0.06em; background:var(--accent-500); padding:2px 6px; border-radius:4px;">ADMIN</span>
+      </div>
+      <div class="card">
+        <h2 style="margin:0 0 4px; font-size:18px;">Console sign in</h2>
+        <p style="margin:0 0 22px; color:var(--graphite-500); font-size:13.5px;">Authorized personnel only.</p>
+        <form id="loginForm">
+          <div class="field">
+            <label>Admin email</label>
+            <input type="email" id="email" placeholder="admin@payclone.local" required>
+          </div>
+          <div class="field">
+            <label>Password</label>
+            <input type="password" id="password" placeholder="••••••••" required>
+          </div>
+          <div id="errorBox" style="display:none" class="field-error mt-20"></div>
+          <button type="submit" class="btn btn-primary btn-block mt-20" id="submitBtn">Sign in</button>
+        </form>
+      </div>
+      <p style="text-align:center; margin-top:16px; font-size:12px; color:#6B7280;">
+        Default seed admin: admin@payclone.local / admin123
+      </p>
+    </div>
+  </div>
+
+  <script src="api.js"></script>
+  <script>
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = document.getElementById('email').value.trim();
+      const password = document.getElementById('password').value;
+      const errorBox = document.getElementById('errorBox');
+      const btn = document.getElementById('submitBtn');
+      errorBox.style.display = 'none';
+      btn.disabled = true; btn.textContent = 'Signing in…';
+      try {
+        const data = await api('/auth/login', { method: 'POST', body: { email, password }, base: '/api/admin' });
+        setToken(data.token);
+        setAdmin(data.admin);
+        window.location.href = '/admin/dashboard.html';
+      } catch (err) {
+        errorBox.textContent = err.message;
+        errorBox.style.display = 'block';
+        btn.disabled = false; btn.textContent = 'Sign in';
+      }
+    });
+  </script>
+</body>
+</html>

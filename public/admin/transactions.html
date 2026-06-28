@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Transactions — PayClone Admin</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand-mark">PayClone <span class="tag">ADMIN</span></div>
+      <div class="nav-section-label">Overview</div>
+      <a href="/admin/dashboard.html" class="nav-link">⌂ Dashboard</a>
+      <div class="nav-section-label">Operations</div>
+      <a href="/admin/users.html" class="nav-link">◯ Users</a>
+      <a href="/admin/transactions.html" class="nav-link active">≡ Transactions</a>
+      <a href="/admin/tickets.html" class="nav-link">◎ Support tickets</a>
+      <div class="nav-section-label">System</div>
+      <a href="/admin/audit-log.html" class="nav-link">▤ Audit log</a>
+      <a href="/admin/admins.html" class="nav-link">⚙ Admin team</a>
+      <div class="sidebar-footer">
+        <div id="adminInfo" style="font-size:12.5px; color:#8B92A0; margin-bottom:10px;"></div>
+        <a href="#" id="logoutBtn" class="nav-link">⏻ Sign out</a>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <h1 class="page-title">Transactions</h1>
+      <p class="page-sub">All transfers, deposits, withdrawals, and adjustments across the platform.</p>
+
+      <div class="toolbar">
+        <input type="text" id="searchInput" placeholder="Search reference or email…">
+        <select id="typeFilter">
+          <option value="">All types</option>
+          <option value="transfer">Transfer</option>
+          <option value="deposit">Deposit</option>
+          <option value="withdrawal">Withdrawal</option>
+          <option value="refund">Refund/Adjustment</option>
+        </select>
+        <select id="statusFilter">
+          <option value="">All statuses</option>
+          <option value="completed">Completed</option>
+          <option value="reversed">Reversed</option>
+          <option value="pending">Pending</option>
+          <option value="failed">Failed</option>
+        </select>
+      </div>
+
+      <div class="card-flat" id="txTable">
+        <div class="empty-state"><div class="spinner"></div></div>
+      </div>
+      <div class="pagination" id="pagination"></div>
+    </main>
+  </div>
+
+  <div class="modal-overlay" id="confirmOverlay" style="display:none;">
+    <div class="modal" style="width:400px;">
+      <h3 style="margin:0 0 8px;">Reverse this transaction?</h3>
+      <p style="color:var(--graphite-500); font-size:13.5px; margin:0 0 18px;">This will credit the sender and debit the receiver for the same amount. This action is logged.</p>
+      <div style="display:flex; gap:10px;">
+        <button class="btn btn-ghost btn-block" id="cancelReverseBtn">Cancel</button>
+        <button class="btn btn-danger btn-block" id="confirmReverseBtn">Reverse</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="api.js"></script>
+  <script>
+    requireAuth();
+    const admin = getAdmin();
+    if (admin) document.getElementById('adminInfo').innerHTML = `<strong style="color:#fff;">${admin.name}</strong><br>${admin.role.replace('_',' ')}`;
+
+    let page = 1;
+    const limit = 20;
+    let pendingReverseId = null;
+
+    async function load() {
+      const search = document.getElementById('searchInput').value.trim();
+      const type = document.getElementById('typeFilter').value;
+      const status = document.getElementById('statusFilter').value;
+      const params = new URLSearchParams({ page, limit });
+      if (search) params.set('search', search);
+      if (type) params.set('type', type);
+      if (status) params.set('status', status);
+
+      try {
+        const data = await api(`/transactions?${params.toString()}`);
+        render(data.transactions);
+        renderPagination(data.total, data.page, data.limit);
+      } catch (err) {
+        if (err.message.includes('Invalid or expired')) { logout(); return; }
+        showToast(err.message, 'error');
+      }
+    }
+
+    function statusBadge(status) {
+      const map = { completed: 'badge-green', reversed: 'badge-amber', pending: 'badge-gray', failed: 'badge-red' };
+      return `<span class="badge ${map[status] || 'badge-gray'}">${status}</span>`;
+    }
+
+    function render(txs) {
+      const box = document.getElementById('txTable');
+      if (!txs.length) { box.innerHTML = `<div class="empty-state"><div class="icon">≡</div>No transactions found.</div>`; return; }
+      box.innerHTML = `<table>
+        <thead><tr><th>Reference</th><th>From</th><th>To</th><th>Type</th><th>Status</th><th>Date</th><th style="text-align:right;">Amount</th><th></th></tr></thead>
+        <tbody>${txs.map(t => `
+          <tr>
+            <td class="mono">${t.reference}</td>
+            <td>${t.sender_email || '<span style="color:#9AA0AB;">—</span>'}</td>
+            <td>${t.receiver_email || '<span style="color:#9AA0AB;">—</span>'}</td>
+            <td style="text-transform:capitalize;">${t.type}</td>
+            <td>${statusBadge(t.status)}</td>
+            <td style="color:var(--graphite-500);">${formatDate(t.created_at)}</td>
+            <td style="text-align:right; font-weight:600;">${formatMoney(t.amount_cents)}</td>
+            <td>${t.type === 'transfer' && t.status === 'completed' ? `<button class="btn btn-ghost btn-sm reverse-btn" data-id="${t.id}">Reverse</button>` : ''}</td>
+          </tr>
+        `).join('')}</tbody>
+      </table>`;
+
+      document.querySelectorAll('.reverse-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          pendingReverseId = btn.dataset.id;
+          document.getElementById('confirmOverlay').style.display = 'flex';
+        });
+      });
+    }
+
+    function renderPagination(total, currentPage, limit) {
+      const totalPages = Math.max(1, Math.ceil(total / limit));
+      const box = document.getElementById('pagination');
+      box.innerHTML = `<span>${total} transactions · page ${currentPage} of ${totalPages}</span>
+        <button class="btn btn-ghost btn-sm" id="prevPage" ${currentPage <= 1 ? 'disabled' : ''}>Prev</button>
+        <button class="btn btn-ghost btn-sm" id="nextPage" ${currentPage >= totalPages ? 'disabled' : ''}>Next</button>`;
+      document.getElementById('prevPage').addEventListener('click', () => { if (page > 1) { page--; load(); } });
+      document.getElementById('nextPage').addEventListener('click', () => { if (page < totalPages) { page++; load(); } });
+    }
+
+    document.getElementById('cancelReverseBtn').addEventListener('click', () => {
+      document.getElementById('confirmOverlay').style.display = 'none';
+      pendingReverseId = null;
+    });
+    document.getElementById('confirmReverseBtn').addEventListener('click', async () => {
+      try {
+        await api(`/transactions/${pendingReverseId}/reverse`, { method: 'POST' });
+        showToast('Transaction reversed', 'success');
+        document.getElementById('confirmOverlay').style.display = 'none';
+        load();
+      } catch (err) { showToast(err.message, 'error'); }
+    });
+
+    document.getElementById('searchInput').addEventListener('input', debounce(() => { page = 1; load(); }));
+    document.getElementById('typeFilter').addEventListener('change', () => { page = 1; load(); });
+    document.getElementById('statusFilter').addEventListener('change', () => { page = 1; load(); });
+    document.getElementById('logoutBtn').addEventListener('click', (e) => { e.preventDefault(); logout(); });
+
+    load();
+  </script>
+</body>
+</html>

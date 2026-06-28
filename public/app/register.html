@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sign up — PayClone</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="auth-shell">
+    <div class="auth-card">
+      <div class="auth-brand"><span class="dot"></span> PayClone</div>
+      <div class="card">
+        <h2 style="margin:0 0 4px; font-size:20px;">Create your account</h2>
+        <p style="margin:0 0 24px; color:#6B6552; font-size:14px;">Start sending and receiving money in minutes.</p>
+
+        <form id="registerForm">
+          <div class="field">
+            <label>Full name</label>
+            <input type="text" id="full_name" placeholder="Jane Doe" required>
+          </div>
+          <div class="field">
+            <label>Email address</label>
+            <input type="email" id="email" placeholder="you@example.com" required autocomplete="email">
+          </div>
+          <div class="field">
+            <label>Phone (optional)</label>
+            <input type="tel" id="phone" placeholder="+1 555 123 4567">
+          </div>
+          <div class="field">
+            <label>Password</label>
+            <input type="password" id="password" placeholder="At least 6 characters" required autocomplete="new-password">
+          </div>
+          <div id="errorBox" style="display:none" class="field-error mt-24"></div>
+          <button type="submit" class="btn btn-primary btn-block mt-24" id="submitBtn">Create account</button>
+        </form>
+
+        <p style="text-align:center; margin-top:20px; font-size:13.5px; color:#6B6552;">
+          Already have an account? <a href="/app/login.html" style="color:var(--mint-600); font-weight:600;">Log in</a>
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <script src="api.js"></script>
+  <script>
+    document.getElementById('registerForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const full_name = document.getElementById('full_name').value.trim();
+      const email = document.getElementById('email').value.trim();
+      const phone = document.getElementById('phone').value.trim();
+      const password = document.getElementById('password').value;
+      const errorBox = document.getElementById('errorBox');
+      const btn = document.getElementById('submitBtn');
+
+      errorBox.style.display = 'none';
+      btn.disabled = true;
+      btn.textContent = 'Creating account…';
+
+      try {
+        const data = await api('/auth/register', { method: 'POST', body: { full_name, email, phone, password } });
+        setToken(data.token);
+        window.location.href = '/app/dashboard.html';
+      } catch (err) {
+        errorBox.textContent = err.message;
+        errorBox.style.display = 'block';
+        btn.disabled = false;
+        btn.textContent = 'Create account';
+      }
+    });
+  </script>
+</body>
+</html>

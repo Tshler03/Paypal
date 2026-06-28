@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dashboard — PayClone</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand-mark"><span class="dot"></span> PayClone</div>
+      <nav class="nav-links">
+        <a href="/app/dashboard.html" class="nav-link active">⌂ Dashboard</a>
+        <a href="/app/send.html" class="nav-link">↗ Send money</a>
+        <a href="/app/transactions.html" class="nav-link">≡ Transactions</a>
+        <a href="/app/wallet.html" class="nav-link">▢ Wallet</a>
+        <a href="/app/support.html" class="nav-link">◎ Support</a>
+      </nav>
+      <div class="sidebar-footer">
+        <div id="userInfo" style="color:rgba(250,248,243,0.6); font-size:13px; margin-bottom:10px;"></div>
+        <a href="#" id="logoutBtn" class="nav-link" style="color:rgba(250,248,243,0.6);">⏻ Log out</a>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <h1 class="page-title">Dashboard</h1>
+      <p class="page-sub" id="greeting">Welcome back</p>
+
+      <div class="balance-hero">
+        <p class="balance-label">Available balance</p>
+        <h2 class="balance-amount" id="balanceAmount">$0<span class="cents">.00</span></h2>
+        <div style="display:flex; gap:10px; margin-top:22px;">
+          <a href="/app/send.html" class="btn btn-primary btn-sm">Send money</a>
+          <a href="/app/wallet.html" class="btn btn-sm" style="background:rgba(255,255,255,0.12); color:white;">Add funds</a>
+        </div>
+      </div>
+
+      <div class="flex-between mt-32" style="margin-bottom:14px;">
+        <h3 style="margin:0; font-size:16px;">Recent activity</h3>
+        <a href="/app/transactions.html" style="font-size:13.5px; color:var(--mint-600); font-weight:600;">View all →</a>
+      </div>
+
+      <div class="card-flat" id="recentActivity">
+        <div class="empty-state"><div class="spinner"></div></div>
+      </div>
+    </main>
+  </div>
+
+  <script src="api.js"></script>
+  <script>
+    requireAuth();
+
+    async function load() {
+      try {
+        const { user } = await api('/user/me');
+        document.getElementById('greeting').textContent = `Welcome back, ${user.full_name.split(' ')[0]}`;
+        document.getElementById('userInfo').innerHTML = `<strong style="color:white;">${user.full_name}</strong><br>${user.email}`;
+
+        const dollars = Math.floor(user.balance_cents / 100);
+        const cents = String(user.balance_cents % 100).padStart(2, '0');
+        document.getElementById('balanceAmount').innerHTML = `$${dollars.toLocaleString()}<span class="cents">.${cents}</span>`;
+
+        const { transactions } = await api('/user/transactions');
+        renderActivity(transactions.slice(0, 6), user.id);
+      } catch (err) {
+        if (err.message.includes('Invalid or expired')) { logout(); return; }
+        showToast(err.message, 'error');
+      }
+    }
+
+    function renderActivity(transactions, userId) {
+      const box = document.getElementById('recentActivity');
+      if (!transactions.length) {
+        box.innerHTML = `<div class="empty-state"><div class="icon">📭</div>No transactions yet. <a href="/app/send.html" style="color:var(--mint-600); font-weight:600;">Send your first payment</a>.</div>`;
+        return;
+      }
+      box.innerHTML = `<table>
+        <thead><tr><th>Description</th><th>Date</th><th style="text-align:right;">Amount</th></tr></thead>
+        <tbody>${transactions.map(t => rowHtml(t)).join('')}</tbody>
+      </table>`;
+    }
+
+    function rowHtml(t) {
+      const isCredit = t.direction === 'credit';
+      let label;
+      if (t.type === 'deposit') label = 'Deposit';
+      else if (t.type === 'withdrawal') label = 'Withdrawal';
+      else if (t.type === 'refund') label = t.note || 'Adjustment';
+      else label = isCredit ? `From ${t.sender_email || 'unknown'}` : `To ${t.receiver_email || 'unknown'}`;
+
+      const sign = isCredit ? '+' : '−';
+      const color = isCredit ? 'var(--mint-600)' : 'var(--ink-900)';
+      return `<tr>
+        <td><strong>${label}</strong>${t.status === 'reversed' ? ' <span class="badge badge-amber">Reversed</span>' : ''}</td>
+        <td style="color:#6B6552;">${formatDate(t.created_at)}</td>
+        <td style="text-align:right; font-weight:600; color:${color};">${sign} ${formatMoney(t.amount_cents)}</td>
+      </tr>`;
+    }
+
+    document.getElementById('logoutBtn').addEventListener('click', (e) => { e.preventDefault(); logout(); });
+    load();
+  </script>
+</body>
+</html>

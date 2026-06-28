@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Send money — PayClone</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand-mark"><span class="dot"></span> PayClone</div>
+      <nav class="nav-links">
+        <a href="/app/dashboard.html" class="nav-link">⌂ Dashboard</a>
+        <a href="/app/send.html" class="nav-link active">↗ Send money</a>
+        <a href="/app/transactions.html" class="nav-link">≡ Transactions</a>
+        <a href="/app/wallet.html" class="nav-link">▢ Wallet</a>
+        <a href="/app/support.html" class="nav-link">◎ Support</a>
+      </nav>
+      <div class="sidebar-footer">
+        <div id="userInfo" style="color:rgba(250,248,243,0.6); font-size:13px; margin-bottom:10px;"></div>
+        <a href="#" id="logoutBtn" class="nav-link" style="color:rgba(250,248,243,0.6);">⏻ Log out</a>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <h1 class="page-title">Send money</h1>
+      <p class="page-sub">Money lands in their balance instantly.</p>
+
+      <div style="max-width: 480px;">
+        <div class="card">
+          <form id="sendForm">
+            <div class="field">
+              <label>Recipient's email</label>
+              <input type="email" id="receiver_email" placeholder="someone@example.com" required>
+            </div>
+            <div class="field">
+              <label>Amount</label>
+              <div class="input-prefix-wrap">
+                <span class="prefix">$</span>
+                <input type="number" id="amount" step="0.01" min="0.01" placeholder="0.00" required>
+              </div>
+              <div class="field-hint" id="balanceHint">Loading available balance…</div>
+            </div>
+            <div class="field">
+              <label>Note (optional)</label>
+              <textarea id="note" rows="2" placeholder="What's this for?"></textarea>
+            </div>
+            <div id="errorBox" style="display:none" class="field-error mt-24"></div>
+            <button type="submit" class="btn btn-primary btn-block mt-24" id="submitBtn">Send money</button>
+          </form>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Confirmation modal -->
+  <div class="modal-overlay" id="confirmOverlay" style="display:none;">
+    <div class="modal">
+      <h3 style="margin:0 0 6px;">Payment sent ✓</h3>
+      <p style="color:#6B6552; font-size:14px; margin:0 0 18px;" id="confirmText"></p>
+      <button class="btn btn-dark btn-block" id="confirmCloseBtn">Done</button>
+    </div>
+  </div>
+
+  <script src="api.js"></script>
+  <script>
+    requireAuth();
+    let currentBalance = 0;
+
+    async function loadBalance() {
+      try {
+        const { user } = await api('/user/me');
+        currentBalance = user.balance_cents;
+        document.getElementById('userInfo').innerHTML = `<strong style="color:white;">${user.full_name}</strong><br>${user.email}`;
+        document.getElementById('balanceHint').textContent = `Available balance: ${formatMoney(currentBalance)}`;
+      } catch (err) {
+        if (err.message.includes('Invalid or expired')) { logout(); return; }
+      }
+    }
+
+    document.getElementById('sendForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const receiver_email = document.getElementById('receiver_email').value.trim();
+      const amount = document.getElementById('amount').value;
+      const note = document.getElementById('note').value.trim();
+      const errorBox = document.getElementById('errorBox');
+      const btn = document.getElementById('submitBtn');
+
+      errorBox.style.display = 'none';
+
+      if (Math.round(parseFloat(amount) * 100) > currentBalance) {
+        errorBox.textContent = 'That amount exceeds your available balance.';
+        errorBox.style.display = 'block';
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = 'Sending…';
+
+      try {
+        const data = await api('/user/send', { method: 'POST', body: { receiver_email, amount, note } });
+        document.getElementById('confirmText').textContent = `${formatMoney(Math.round(parseFloat(amount) * 100))} sent to ${receiver_email}. Reference: ${data.reference}`;
+        document.getElementById('confirmOverlay').style.display = 'flex';
+        document.getElementById('sendForm').reset();
+        currentBalance = data.new_balance_cents;
+        document.getElementById('balanceHint').textContent = `Available balance: ${formatMoney(currentBalance)}`;
+      } catch (err) {
+        errorBox.textContent = err.message;
+        errorBox.style.display = 'block';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Send money';
+      }
+    });
+
+    document.getElementById('confirmCloseBtn').addEventListener('click', () => {
+      document.getElementById('confirmOverlay').style.display = 'none';
+    });
+
+    document.getElementById('logoutBtn').addEventListener('click', (e) => { e.preventDefault(); logout(); });
+    loadBalance();
+  </script>
+</body>
+</html>

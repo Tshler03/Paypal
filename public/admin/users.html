@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Users — PayClone Admin</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand-mark">PayClone <span class="tag">ADMIN</span></div>
+      <div class="nav-section-label">Overview</div>
+      <a href="/admin/dashboard.html" class="nav-link">⌂ Dashboard</a>
+      <div class="nav-section-label">Operations</div>
+      <a href="/admin/users.html" class="nav-link active">◯ Users</a>
+      <a href="/admin/transactions.html" class="nav-link">≡ Transactions</a>
+      <a href="/admin/tickets.html" class="nav-link">◎ Support tickets</a>
+      <div class="nav-section-label">System</div>
+      <a href="/admin/audit-log.html" class="nav-link">▤ Audit log</a>
+      <a href="/admin/admins.html" class="nav-link">⚙ Admin team</a>
+      <div class="sidebar-footer">
+        <div id="adminInfo" style="font-size:12.5px; color:#8B92A0; margin-bottom:10px;"></div>
+        <a href="#" id="logoutBtn" class="nav-link">⏻ Sign out</a>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <h1 class="page-title">Users</h1>
+      <p class="page-sub">Search accounts, manage status, and adjust balances.</p>
+
+      <div class="toolbar">
+        <input type="text" id="searchInput" placeholder="Search name or email…">
+        <select id="statusFilter">
+          <option value="">All statuses</option>
+          <option value="active">Active</option>
+          <option value="suspended">Suspended</option>
+          <option value="banned">Banned</option>
+        </select>
+      </div>
+
+      <div class="card-flat" id="usersTable">
+        <div class="empty-state"><div class="spinner"></div></div>
+      </div>
+      <div class="pagination" id="pagination"></div>
+    </main>
+  </div>
+
+  <!-- User detail / actions modal -->
+  <div class="modal-overlay" id="userModalOverlay" style="display:none;">
+    <div class="modal" style="width:520px;">
+      <div id="userModalBody"></div>
+    </div>
+  </div>
+
+  <script src="api.js"></script>
+  <script>
+    requireAuth();
+    const admin = getAdmin();
+    if (admin) document.getElementById('adminInfo').innerHTML = `<strong style="color:#fff;">${admin.name}</strong><br>${admin.role.replace('_',' ')}`;
+
+    let page = 1;
+    const limit = 20;
+
+    async function load() {
+      const search = document.getElementById('searchInput').value.trim();
+      const status = document.getElementById('statusFilter').value;
+      const params = new URLSearchParams({ page, limit });
+      if (search) params.set('search', search);
+      if (status) params.set('status', status);
+
+      try {
+        const data = await api(`/users?${params.toString()}`);
+        renderTable(data.users);
+        renderPagination(data.total, data.page, data.limit);
+      } catch (err) {
+        if (err.message.includes('Invalid or expired')) { logout(); return; }
+        showToast(err.message, 'error');
+      }
+    }
+
+    function statusBadge(status) {
+      const map = { active: 'badge-green', suspended: 'badge-amber', banned: 'badge-red' };
+      return `<span class="badge ${map[status] || 'badge-gray'}">${status}</span>`;
+    }
+
+    function renderTable(users) {
+      const box = document.getElementById('usersTable');
+      if (!users.length) { box.innerHTML = `<div class="empty-state"><div class="icon">◯</div>No users found.</div>`; return; }
+      box.innerHTML = `<table>
+        <thead><tr><th>Name</th><th>Email</th><th>Balance</th><th>Status</th><th>Joined</th><th></th></tr></thead>
+        <tbody>${users.map(u => `
+          <tr class="clickable" data-id="${u.id}">
+            <td><strong>${escapeHtml(u.full_name)}</strong></td>
+            <td>${escapeHtml(u.email)}</td>
+            <td class="mono">${formatMoney(u.balance_cents)}</td>
+            <td>${statusBadge(u.status)}</td>
+            <td style="color:var(--graphite-500);">${formatDate(u.created_at)}</td>
+            <td><button class="btn btn-ghost btn-sm view-btn" data-id="${u.id}">View</button></td>
+          </tr>
+        `).join('')}</tbody>
+      </table>`;
+
+      document.querySelectorAll('.view-btn, tr.clickable').forEach(el => {
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openUser(el.dataset.id);
+        });
+      });
+    }
+
+    function renderPagination(total, currentPage, limit) {
+      const totalPages = Math.max(1, Math.ceil(total / limit));
+      const box = document.getElementById('pagination');
+      box.innerHTML = `<span>${total} users · page ${currentPage} of ${totalPages}</span>
+        <button class="btn btn-ghost btn-sm" id="prevPage" ${currentPage <= 1 ? 'disabled' : ''}>Prev</button>
+        <button class="btn btn-ghost btn-sm" id="nextPage" ${currentPage >= totalPages ? 'disabled' : ''}>Next</button>`;
+      document.getElementById('prevPage').addEventListener('click', () => { if (page > 1) { page--; load(); } });
+      document.getElementById('nextPage').addEventListener('click', () => { if (page < totalPages) { page++; load(); } });
+    }
+
+    async function openUser(id) {
+      const data = await api(`/users/${id}`);
+      const u = data.user;
+      document.getElementById('userModalBody').innerHTML = `
+        <div class="flex-between" style="margin-bottom:4px;">
+          <h3 style="margin:0;">${escapeHtml(u.full_name)}</h3>
+          ${statusBadge(u.status)}
+        </div>
+        <p style="color:var(--graphite-500); font-size:13.5px; margin:0 0 18px;">${escapeHtml(u.email)} ${u.phone ? '· ' + escapeHtml(u.phone) : ''}</p>
+
+        <div class="stat-grid" style="grid-template-columns:1fr 1fr; margin-bottom:20px;">
+          <div class="stat-tile"><p class="stat-label">Balance</p><p class="stat-value" style="font-size:20px;">${formatMoney(u.balance_cents)}</p></div>
+          <div class="stat-tile"><p class="stat-label">Member since</p><p class="stat-value" style="font-size:14px;">${formatDate(u.created_at)}</p></div>
+        </div>
+
+        <div style="display:flex; gap:8px; margin-bottom:18px; flex-wrap:wrap;">
+          ${u.status !== 'active' ? `<button class="btn btn-success btn-sm status-btn" data-status="active">Reactivate</button>` : ''}
+          ${u.status !== 'suspended' ? `<button class="btn btn-ghost btn-sm status-btn" data-status="suspended">Suspend</button>` : ''}
+          ${u.status !== 'banned' ? `<button class="btn btn-danger btn-sm status-btn" data-status="banned">Ban</button>` : ''}
+          <button class="btn btn-ghost btn-sm" id="adjustBalanceBtn">Adjust balance</button>
+        </div>
+
+        <h4 style="font-size:13px; margin:0 0 8px; color:var(--graphite-500); text-transform:uppercase; letter-spacing:0.04em;">Recent transactions</h4>
+        <div style="max-height:200px; overflow-y:auto; border:1px solid var(--line); border-radius:8px;">
+          ${data.transactions.length ? data.transactions.slice(0,8).map(t => `
+            <div style="padding:10px 14px; border-bottom:1px solid var(--line-soft); display:flex; justify-content:space-between; font-size:13px;">
+              <span>${t.sender_id == u.id ? 'To ' + (t.receiver_email||'—') : 'From ' + (t.sender_email||'—')}</span>
+              <span class="mono">${formatMoney(t.amount_cents)}</span>
+            </div>
+          `).join('') : '<div style="padding:14px; color:var(--graphite-500); font-size:13px;">No transactions</div>'}
+        </div>
+
+        <div id="adjustBalanceForm" style="display:none; margin-top:16px; padding-top:16px; border-top:1px solid var(--line);">
+          <div class="field">
+            <label>Adjustment amount (use negative to debit)</label>
+            <input type="number" id="adjustAmount" step="0.01" placeholder="e.g. 25.00 or -10.00">
+          </div>
+          <div class="field">
+            <label>Reason</label>
+            <input type="text" id="adjustReason" placeholder="e.g. Support compensation for delayed transfer">
+          </div>
+          <button class="btn btn-primary btn-block" id="submitAdjustBtn">Apply adjustment</button>
+        </div>
+
+        <button class="btn btn-ghost btn-block mt-20" id="closeModalBtn">Close</button>
+      `;
+
+      document.getElementById('userModalOverlay').style.display = 'flex';
+
+      document.querySelectorAll('.status-btn').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          try {
+            await api(`/users/${id}/status`, { method: 'PATCH', body: { status: btn.dataset.status } });
+            showToast(`User status updated to ${btn.dataset.status}`, 'success');
+            document.getElementById('userModalOverlay').style.display = 'none';
+            load();
+          } catch (err) { showToast(err.message, 'error'); }
+        });
+      });
+
+      document.getElementById('adjustBalanceBtn').addEventListener('click', () => {
+        document.getElementById('adjustBalanceForm').style.display = 'block';
+      });
+      document.getElementById('submitAdjustBtn').addEventListener('click', async () => {
+        const amount = document.getElementById('adjustAmount').value;
+        const reason = document.getElementById('adjustReason').value.trim();
+        if (!amount || !reason) { showToast('Amount and reason are required', 'error'); return; }
+        try {
+          await api(`/users/${id}/adjust-balance`, { method: 'POST', body: { amount, reason } });
+          showToast('Balance adjusted', 'success');
+          document.getElementById('userModalOverlay').style.display = 'none';
+          load();
+        } catch (err) { showToast(err.message, 'error'); }
+      });
+      document.getElementById('closeModalBtn').addEventListener('click', () => {
+        document.getElementById('userModalOverlay').style.display = 'none';
+      });
+    }
+
+    document.getElementById('searchInput').addEventListener('input', debounce(() => { page = 1; load(); }));
+    document.getElementById('statusFilter').addEventListener('change', () => { page = 1; load(); });
+    document.getElementById('logoutBtn').addEventListener('click', (e) => { e.preventDefault(); logout(); });
+
+    load();
+  </script>
+</body>
+</html>

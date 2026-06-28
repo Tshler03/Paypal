@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Transactions — PayClone</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand-mark"><span class="dot"></span> PayClone</div>
+      <nav class="nav-links">
+        <a href="/app/dashboard.html" class="nav-link">⌂ Dashboard</a>
+        <a href="/app/send.html" class="nav-link">↗ Send money</a>
+        <a href="/app/transactions.html" class="nav-link active">≡ Transactions</a>
+        <a href="/app/wallet.html" class="nav-link">▢ Wallet</a>
+        <a href="/app/support.html" class="nav-link">◎ Support</a>
+      </nav>
+      <div class="sidebar-footer">
+        <div id="userInfo" style="color:rgba(250,248,243,0.6); font-size:13px; margin-bottom:10px;"></div>
+        <a href="#" id="logoutBtn" class="nav-link" style="color:rgba(250,248,243,0.6);">⏻ Log out</a>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <h1 class="page-title">Transactions</h1>
+      <p class="page-sub">Everything you've sent, received, deposited, or withdrawn.</p>
+
+      <div style="display:flex; gap:8px; margin-bottom:18px;">
+        <button class="btn btn-ghost btn-sm filter-btn active" data-filter="all">All</button>
+        <button class="btn btn-ghost btn-sm filter-btn" data-filter="credit">Money in</button>
+        <button class="btn btn-ghost btn-sm filter-btn" data-filter="debit">Money out</button>
+      </div>
+
+      <div class="card-flat" id="txTable">
+        <div class="empty-state"><div class="spinner"></div></div>
+      </div>
+    </main>
+  </div>
+
+  <script src="api.js"></script>
+  <script>
+    requireAuth();
+    let allTx = [];
+    let currentFilter = 'all';
+
+    async function load() {
+      try {
+        const { user } = await api('/user/me');
+        document.getElementById('userInfo').innerHTML = `<strong style="color:white;">${user.full_name}</strong><br>${user.email}`;
+        const { transactions } = await api('/user/transactions');
+        allTx = transactions;
+        render();
+      } catch (err) {
+        if (err.message.includes('Invalid or expired')) { logout(); return; }
+        showToast(err.message, 'error');
+      }
+    }
+
+    function render() {
+      const box = document.getElementById('txTable');
+      const filtered = currentFilter === 'all' ? allTx : allTx.filter(t => t.direction === currentFilter);
+
+      if (!filtered.length) {
+        box.innerHTML = `<div class="empty-state"><div class="icon">📭</div>No transactions to show.</div>`;
+        return;
+      }
+
+      box.innerHTML = `<table>
+        <thead><tr><th>Reference</th><th>Description</th><th>Type</th><th>Date</th><th>Status</th><th style="text-align:right;">Amount</th></tr></thead>
+        <tbody>${filtered.map(rowHtml).join('')}</tbody>
+      </table>`;
+    }
+
+    function rowHtml(t) {
+      const isCredit = t.direction === 'credit';
+      let label;
+      if (t.type === 'deposit') label = 'Deposit to wallet';
+      else if (t.type === 'withdrawal') label = 'Withdrawal';
+      else if (t.type === 'refund') label = t.note || 'Balance adjustment';
+      else label = isCredit ? `From ${t.sender_email || 'unknown'}` : `To ${t.receiver_email || 'unknown'}`;
+
+      const sign = isCredit ? '+' : '−';
+      const color = isCredit ? 'var(--mint-600)' : 'var(--ink-900)';
+      const statusBadge = t.status === 'completed' ? '<span class="badge badge-green">Completed</span>'
+        : t.status === 'reversed' ? '<span class="badge badge-amber">Reversed</span>'
+        : t.status === 'failed' ? '<span class="badge badge-red">Failed</span>'
+        : '<span class="badge badge-gray">Pending</span>';
+
+      return `<tr>
+        <td style="font-family:var(--font-mono); font-size:12.5px; color:#8A8472;">${t.reference}</td>
+        <td><strong>${label}</strong>${t.note && t.type === 'transfer' ? `<div style="font-size:12.5px; color:#8A8472;">${escapeHtml(t.note)}</div>` : ''}</td>
+        <td style="text-transform:capitalize; color:#6B6552;">${t.type}</td>
+        <td style="color:#6B6552;">${formatDate(t.created_at)}</td>
+        <td>${statusBadge}</td>
+        <td style="text-align:right; font-weight:600; color:${color};">${sign} ${formatMoney(t.amount_cents)}</td>
+      </tr>`;
+    }
+
+    function escapeHtml(s) {
+      const div = document.createElement('div');
+      div.textContent = s;
+      return div.innerHTML;
+    }
+
+    document.querySelectorAll('.filter-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentFilter = btn.dataset.filter;
+        render();
+      });
+    });
+
+    document.getElementById('logoutBtn').addEventListener('click', (e) => { e.preventDefault(); logout(); });
+    load();
+  </script>
+</body>
+</html>

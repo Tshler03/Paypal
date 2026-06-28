@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Admin team — PayClone Admin</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand-mark">PayClone <span class="tag">ADMIN</span></div>
+      <div class="nav-section-label">Overview</div>
+      <a href="/admin/dashboard.html" class="nav-link">⌂ Dashboard</a>
+      <div class="nav-section-label">Operations</div>
+      <a href="/admin/users.html" class="nav-link">◯ Users</a>
+      <a href="/admin/transactions.html" class="nav-link">≡ Transactions</a>
+      <a href="/admin/tickets.html" class="nav-link">◎ Support tickets</a>
+      <div class="nav-section-label">System</div>
+      <a href="/admin/audit-log.html" class="nav-link">▤ Audit log</a>
+      <a href="/admin/admins.html" class="nav-link active">⚙ Admin team</a>
+      <div class="sidebar-footer">
+        <div id="adminInfo" style="font-size:12.5px; color:#8B92A0; margin-bottom:10px;"></div>
+        <a href="#" id="logoutBtn" class="nav-link">⏻ Sign out</a>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <div class="flex-between">
+        <div>
+          <h1 class="page-title">Admin team</h1>
+          <p class="page-sub">Manage who has access to this console. Super admin only.</p>
+        </div>
+        <button class="btn btn-primary" id="addAdminBtn">+ Add admin</button>
+      </div>
+
+      <div class="card-flat" id="adminsTable">
+        <div class="empty-state"><div class="spinner"></div></div>
+      </div>
+    </main>
+  </div>
+
+  <div class="modal-overlay" id="addAdminOverlay" style="display:none;">
+    <div class="modal">
+      <h3 style="margin:0 0 16px;">Add admin</h3>
+      <form id="addAdminForm">
+        <div class="field"><label>Name</label><input type="text" id="adminName" required></div>
+        <div class="field"><label>Email</label><input type="email" id="adminEmail" required></div>
+        <div class="field"><label>Password</label><input type="password" id="adminPassword" minlength="6" required></div>
+        <div class="field">
+          <label>Role</label>
+          <select id="adminRole">
+            <option value="support">Support</option>
+            <option value="finance">Finance</option>
+            <option value="super_admin">Super admin</option>
+          </select>
+        </div>
+        <div style="display:flex; gap:10px; margin-top:6px;">
+          <button type="button" class="btn btn-ghost btn-block" id="cancelAddAdminBtn">Cancel</button>
+          <button type="submit" class="btn btn-primary btn-block">Create</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="api.js"></script>
+  <script>
+    requireAuth();
+    const admin = getAdmin();
+    if (admin) document.getElementById('adminInfo').innerHTML = `<strong style="color:#fff;">${admin.name}</strong><br>${admin.role.replace('_',' ')}`;
+
+    async function load() {
+      try {
+        const { admins } = await api('/admins');
+        render(admins);
+      } catch (err) {
+        if (err.message.includes('Super admin')) {
+          document.getElementById('adminsTable').innerHTML = `<div class="empty-state"><div class="icon">⚙</div>Only super admins can view this page.</div>`;
+          document.getElementById('addAdminBtn').style.display = 'none';
+          return;
+        }
+        if (err.message.includes('Invalid or expired')) { logout(); return; }
+        showToast(err.message, 'error');
+      }
+    }
+
+    function roleBadge(role) {
+      const map = { super_admin: 'badge-accent', support: 'badge-gray', finance: 'badge-green' };
+      return `<span class="badge ${map[role] || 'badge-gray'}">${role.replace('_',' ')}</span>`;
+    }
+
+    function render(admins) {
+      const box = document.getElementById('adminsTable');
+      box.innerHTML = `<table>
+        <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Added</th></tr></thead>
+        <tbody>${admins.map(a => `
+          <tr>
+            <td><strong>${escapeHtml(a.name)}</strong></td>
+            <td>${escapeHtml(a.email)}</td>
+            <td>${roleBadge(a.role)}</td>
+            <td style="color:var(--graphite-500);">${formatDate(a.created_at)}</td>
+          </tr>
+        `).join('')}</tbody>
+      </table>`;
+    }
+
+    document.getElementById('addAdminBtn').addEventListener('click', () => {
+      document.getElementById('addAdminOverlay').style.display = 'flex';
+    });
+    document.getElementById('cancelAddAdminBtn').addEventListener('click', () => {
+      document.getElementById('addAdminOverlay').style.display = 'none';
+    });
+    document.getElementById('addAdminForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await api('/admins', {
+          method: 'POST',
+          body: {
+            name: document.getElementById('adminName').value,
+            email: document.getElementById('adminEmail').value,
+            password: document.getElementById('adminPassword').value,
+            role: document.getElementById('adminRole').value
+          }
+        });
+        showToast('Admin created', 'success');
+        document.getElementById('addAdminOverlay').style.display = 'none';
+        document.getElementById('addAdminForm').reset();
+        load();
+      } catch (err) { showToast(err.message, 'error'); }
+    });
+
+    document.getElementById('logoutBtn').addEventListener('click', (e) => { e.preventDefault(); logout(); });
+    load();
+  </script>
+</body>
+</html>

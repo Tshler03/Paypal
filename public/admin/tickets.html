@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Support tickets — PayClone Admin</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand-mark">PayClone <span class="tag">ADMIN</span></div>
+      <div class="nav-section-label">Overview</div>
+      <a href="/admin/dashboard.html" class="nav-link">⌂ Dashboard</a>
+      <div class="nav-section-label">Operations</div>
+      <a href="/admin/users.html" class="nav-link">◯ Users</a>
+      <a href="/admin/transactions.html" class="nav-link">≡ Transactions</a>
+      <a href="/admin/tickets.html" class="nav-link active">◎ Support tickets</a>
+      <div class="nav-section-label">System</div>
+      <a href="/admin/audit-log.html" class="nav-link">▤ Audit log</a>
+      <a href="/admin/admins.html" class="nav-link">⚙ Admin team</a>
+      <div class="sidebar-footer">
+        <div id="adminInfo" style="font-size:12.5px; color:#8B92A0; margin-bottom:10px;"></div>
+        <a href="#" id="logoutBtn" class="nav-link">⏻ Sign out</a>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <h1 class="page-title">Support tickets</h1>
+      <p class="page-sub">Triage, respond, and resolve user issues.</p>
+
+      <div class="toolbar">
+        <select id="statusFilter">
+          <option value="">All statuses</option>
+          <option value="open">Open</option>
+          <option value="in_progress">In progress</option>
+          <option value="resolved">Resolved</option>
+          <option value="closed">Closed</option>
+        </select>
+        <select id="priorityFilter">
+          <option value="">All priorities</option>
+          <option value="urgent">Urgent</option>
+          <option value="high">High</option>
+          <option value="normal">Normal</option>
+          <option value="low">Low</option>
+        </select>
+      </div>
+
+      <div class="card-flat" id="ticketsTable">
+        <div class="empty-state"><div class="spinner"></div></div>
+      </div>
+      <div class="pagination" id="pagination"></div>
+    </main>
+  </div>
+
+  <div class="modal-overlay" id="ticketModalOverlay" style="display:none;">
+    <div class="modal" style="width:540px;">
+      <div id="ticketModalBody"></div>
+    </div>
+  </div>
+
+  <script src="api.js"></script>
+  <script>
+    requireAuth();
+    const admin = getAdmin();
+    if (admin) document.getElementById('adminInfo').innerHTML = `<strong style="color:#fff;">${admin.name}</strong><br>${admin.role.replace('_',' ')}`;
+
+    let page = 1;
+    const limit = 20;
+
+    async function load() {
+      const status = document.getElementById('statusFilter').value;
+      const priority = document.getElementById('priorityFilter').value;
+      const params = new URLSearchParams({ page, limit });
+      if (status) params.set('status', status);
+      if (priority) params.set('priority', priority);
+
+      try {
+        const data = await api(`/tickets?${params.toString()}`);
+        render(data.tickets);
+        renderPagination(data.total, data.page, data.limit);
+      } catch (err) {
+        if (err.message.includes('Invalid or expired')) { logout(); return; }
+        showToast(err.message, 'error');
+      }
+    }
+
+    function statusBadge(status) {
+      const map = { open: 'badge-amber', in_progress: 'badge-accent', resolved: 'badge-green', closed: 'badge-gray' };
+      return `<span class="badge ${map[status] || 'badge-gray'}">${status.replace('_',' ')}</span>`;
+    }
+    function priorityBadge(p) {
+      const map = { urgent: 'badge-red', high: 'badge-amber', normal: 'badge-gray', low: 'badge-gray' };
+      return `<span class="badge ${map[p] || 'badge-gray'}">${p}</span>`;
+    }
+
+    function render(tickets) {
+      const box = document.getElementById('ticketsTable');
+      if (!tickets.length) { box.innerHTML = `<div class="empty-state"><div class="icon">◎</div>No tickets found.</div>`; return; }
+      box.innerHTML = `<table>
+        <thead><tr><th>Subject</th><th>User</th><th>Priority</th><th>Status</th><th>Assigned</th><th>Opened</th></tr></thead>
+        <tbody>${tickets.map(t => `
+          <tr class="clickable" data-id="${t.id}">
+            <td><strong>${escapeHtml(t.subject)}</strong></td>
+            <td>${escapeHtml(t.user_email || '—')}</td>
+            <td>${priorityBadge(t.priority)}</td>
+            <td>${statusBadge(t.status)}</td>
+            <td style="color:var(--graphite-500);">${t.assigned_admin_name || '—'}</td>
+            <td style="color:var(--graphite-500);">${formatDate(t.created_at)}</td>
+          </tr>
+        `).join('')}</tbody>
+      </table>`;
+
+      document.querySelectorAll('tr.clickable').forEach(row => {
+        row.addEventListener('click', () => openTicket(row.dataset.id));
+      });
+    }
+
+    function renderPagination(total, currentPage, limit) {
+      const totalPages = Math.max(1, Math.ceil(total / limit));
+      const box = document.getElementById('pagination');
+      box.innerHTML = `<span>${total} tickets · page ${currentPage} of ${totalPages}</span>
+        <button class="btn btn-ghost btn-sm" id="prevPage" ${currentPage <= 1 ? 'disabled' : ''}>Prev</button>
+        <button class="btn btn-ghost btn-sm" id="nextPage" ${currentPage >= totalPages ? 'disabled' : ''}>Next</button>`;
+      document.getElementById('prevPage').addEventListener('click', () => { if (page > 1) { page--; load(); } });
+      document.getElementById('nextPage').addEventListener('click', () => { if (page < totalPages) { page++; load(); } });
+    }
+
+    async function openTicket(id) {
+      const data = await api(`/tickets/${id}`);
+      const t = data.ticket;
+      document.getElementById('ticketModalBody').innerHTML = `
+        <div class="flex-between" style="margin-bottom:6px;">
+          <h3 style="margin:0;">${escapeHtml(t.subject)}</h3>
+          ${statusBadge(t.status)}
+        </div>
+        <p style="color:var(--graphite-500); font-size:13px; margin:0 0 16px;">${escapeHtml(t.user_email)} · opened ${formatDate(t.created_at)}</p>
+
+        <div style="background:#FAFBFC; border:1px solid var(--line); border-radius:8px; padding:12px; margin-bottom:14px;">
+          <p style="margin:0; font-size:13.5px;">${escapeHtml(t.message)}</p>
+        </div>
+
+        <div style="max-height:180px; overflow-y:auto; margin-bottom:14px;">
+          ${data.replies.map(r => `
+            <div style="padding:10px 12px; margin-bottom:6px; border-radius:8px; background:${r.author_type === 'admin' ? 'var(--accent-100)' : '#FAFBFC'};">
+              <div style="font-size:11.5px; font-weight:600; color:var(--graphite-500); margin-bottom:3px; text-transform:uppercase;">${r.author_type}</div>
+              <p style="margin:0; font-size:13.5px;">${escapeHtml(r.message)}</p>
+            </div>
+          `).join('')}
+        </div>
+
+        <div class="field">
+          <label>Reply</label>
+          <textarea id="replyMessage" rows="3" placeholder="Type a response…"></textarea>
+        </div>
+        <button class="btn btn-primary btn-block" id="sendReplyBtn" style="margin-bottom:14px;">Send reply</button>
+
+        <div style="display:flex; gap:8px; margin-bottom:14px;">
+          <select id="prioritySelect" style="flex:1; padding:9px; border:1.5px solid var(--line); border-radius:7px;">
+            ${['low','normal','high','urgent'].map(p => `<option value="${p}" ${p===t.priority?'selected':''}>${p}</option>`).join('')}
+          </select>
+          <select id="statusSelect" style="flex:1; padding:9px; border:1.5px solid var(--line); border-radius:7px;">
+            ${['open','in_progress','resolved','closed'].map(s => `<option value="${s}" ${s===t.status?'selected':''}>${s.replace('_',' ')}</option>`).join('')}
+          </select>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button class="btn btn-ghost btn-block" id="assignMeBtn">Assign to me</button>
+          <button class="btn btn-dark btn-block" id="updateTicketBtn">Update ticket</button>
+        </div>
+        <button class="btn btn-ghost btn-block mt-20" id="closeModalBtn">Close</button>
+      `;
+      document.getElementById('ticketModalOverlay').style.display = 'flex';
+
+      document.getElementById('sendReplyBtn').addEventListener('click', async () => {
+        const message = document.getElementById('replyMessage').value.trim();
+        if (!message) return;
+        try {
+          await api(`/tickets/${id}/reply`, { method: 'POST', body: { message } });
+          showToast('Reply sent', 'success');
+          openTicket(id);
+        } catch (err) { showToast(err.message, 'error'); }
+      });
+
+      document.getElementById('assignMeBtn').addEventListener('click', async () => {
+        try {
+          await api(`/tickets/${id}`, { method: 'PATCH', body: { assign_to_me: true } });
+          showToast('Assigned to you', 'success');
+          openTicket(id);
+        } catch (err) { showToast(err.message, 'error'); }
+      });
+
+      document.getElementById('updateTicketBtn').addEventListener('click', async () => {
+        const priority = document.getElementById('prioritySelect').value;
+        const status = document.getElementById('statusSelect').value;
+        try {
+          await api(`/tickets/${id}`, { method: 'PATCH', body: { priority, status } });
+          showToast('Ticket updated', 'success');
+          document.getElementById('ticketModalOverlay').style.display = 'none';
+          load();
+        } catch (err) { showToast(err.message, 'error'); }
+      });
+
+      document.getElementById('closeModalBtn').addEventListener('click', () => {
+        document.getElementById('ticketModalOverlay').style.display = 'none';
+      });
+    }
+
+    document.getElementById('statusFilter').addEventListener('change', () => { page = 1; load(); });
+    document.getElementById('priorityFilter').addEventListener('change', () => { page = 1; load(); });
+    document.getElementById('logoutBtn').addEventListener('click', (e) => { e.preventDefault(); logout(); });
+
+    load();
+  </script>
+</body>
+</html>

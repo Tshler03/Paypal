@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Wallet — PayClone</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand-mark"><span class="dot"></span> PayClone</div>
+      <nav class="nav-links">
+        <a href="/app/dashboard.html" class="nav-link">⌂ Dashboard</a>
+        <a href="/app/send.html" class="nav-link">↗ Send money</a>
+        <a href="/app/transactions.html" class="nav-link">≡ Transactions</a>
+        <a href="/app/wallet.html" class="nav-link active">▢ Wallet</a>
+        <a href="/app/support.html" class="nav-link">◎ Support</a>
+      </nav>
+      <div class="sidebar-footer">
+        <div id="userInfo" style="color:rgba(250,248,243,0.6); font-size:13px; margin-bottom:10px;"></div>
+        <a href="#" id="logoutBtn" class="nav-link" style="color:rgba(250,248,243,0.6);">⏻ Log out</a>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <h1 class="page-title">Wallet</h1>
+      <p class="page-sub">Add funds, cash out, and manage linked accounts.</p>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3 style="margin:0 0 14px; font-size:15.5px;">Add funds</h3>
+          <form id="depositForm">
+            <div class="field">
+              <label>Amount</label>
+              <div class="input-prefix-wrap">
+                <span class="prefix">$</span>
+                <input type="number" id="depositAmount" step="0.01" min="0.01" placeholder="0.00" required>
+              </div>
+              <div class="field-hint">Mock deposit — simulates pulling from a linked card or bank.</div>
+            </div>
+            <button type="submit" class="btn btn-primary btn-block" id="depositBtn">Add funds</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h3 style="margin:0 0 14px; font-size:15.5px;">Withdraw</h3>
+          <form id="withdrawForm">
+            <div class="field">
+              <label>Amount</label>
+              <div class="input-prefix-wrap">
+                <span class="prefix">$</span>
+                <input type="number" id="withdrawAmount" step="0.01" min="0.01" placeholder="0.00" required>
+              </div>
+              <div class="field-hint" id="withdrawHint">Available balance: —</div>
+            </div>
+            <button type="submit" class="btn btn-dark btn-block" id="withdrawBtn">Withdraw</button>
+          </form>
+        </div>
+      </div>
+
+      <div class="flex-between mt-32" style="margin-bottom:14px;">
+        <h3 style="margin:0; font-size:16px;">Linked accounts</h3>
+        <button class="btn btn-ghost btn-sm" id="addMethodBtn">+ Add method</button>
+      </div>
+      <div class="card-flat" id="methodsList">
+        <div class="empty-state"><div class="spinner"></div></div>
+      </div>
+    </main>
+  </div>
+
+  <div class="modal-overlay" id="addMethodOverlay" style="display:none;">
+    <div class="modal">
+      <h3 style="margin:0 0 16px;">Add a payment method</h3>
+      <form id="addMethodForm">
+        <div class="field">
+          <label>Type</label>
+          <select id="methodType">
+            <option value="card">Debit / Credit card</option>
+            <option value="bank">Bank account</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Label</label>
+          <input type="text" id="methodLabel" placeholder="e.g. Visa ending 4242" required>
+        </div>
+        <div class="field">
+          <label>Last 4 digits</label>
+          <input type="text" id="methodLast4" maxlength="4" minlength="4" placeholder="4242" required>
+        </div>
+        <div style="display:flex; gap:10px; margin-top:8px;">
+          <button type="button" class="btn btn-ghost btn-block" id="cancelMethodBtn">Cancel</button>
+          <button type="submit" class="btn btn-primary btn-block">Add</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="api.js"></script>
+  <script>
+    requireAuth();
+    let currentBalance = 0;
+
+    async function load() {
+      try {
+        const { user } = await api('/user/me');
+        currentBalance = user.balance_cents;
+        document.getElementById('userInfo').innerHTML = `<strong style="color:white;">${user.full_name}</strong><br>${user.email}`;
+        document.getElementById('withdrawHint').textContent = `Available balance: ${formatMoney(currentBalance)}`;
+        await loadMethods();
+      } catch (err) {
+        if (err.message.includes('Invalid or expired')) { logout(); return; }
+      }
+    }
+
+    async function loadMethods() {
+      const { payment_methods } = await api('/user/payment-methods');
+      const box = document.getElementById('methodsList');
+      if (!payment_methods.length) {
+        box.innerHTML = `<div class="empty-state"><div class="icon">💳</div>No linked accounts yet.</div>`;
+        return;
+      }
+      box.innerHTML = payment_methods.map(m => `
+        <div class="flex-between" style="padding:14px 0; border-bottom:1px solid var(--line);">
+          <div style="display:flex; align-items:center; gap:12px;">
+            <div style="width:38px; height:38px; border-radius:8px; background:var(--mint-100); display:flex; align-items:center; justify-content:center;">${m.type === 'card' ? '💳' : '🏦'}</div>
+            <div>
+              <strong style="font-size:14.5px;">${m.label}</strong>
+              ${m.is_default ? '<span class="badge badge-green" style="margin-left:8px;">Default</span>' : ''}
+              <div style="font-size:12.5px; color:#8A8472;">•••• ${m.last4}</div>
+            </div>
+          </div>
+          <button class="btn btn-ghost btn-sm remove-method" data-id="${m.id}">Remove</button>
+        </div>
+      `).join('');
+
+      document.querySelectorAll('.remove-method').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          try {
+            await api(`/user/payment-methods/${btn.dataset.id}`, { method: 'DELETE' });
+            showToast('Payment method removed', 'success');
+            loadMethods();
+          } catch (err) { showToast(err.message, 'error'); }
+        });
+      });
+    }
+
+    document.getElementById('depositForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const amount = document.getElementById('depositAmount').value;
+      const btn = document.getElementById('depositBtn');
+      btn.disabled = true; btn.textContent = 'Processing…';
+      try {
+        const data = await api('/user/deposit', { method: 'POST', body: { amount } });
+        currentBalance = data.new_balance_cents;
+        document.getElementById('withdrawHint').textContent = `Available balance: ${formatMoney(currentBalance)}`;
+        showToast(`${formatMoney(Math.round(parseFloat(amount)*100))} added to your balance`, 'success');
+        document.getElementById('depositForm').reset();
+      } catch (err) { showToast(err.message, 'error'); }
+      finally { btn.disabled = false; btn.textContent = 'Add funds'; }
+    });
+
+    document.getElementById('withdrawForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const amount = document.getElementById('withdrawAmount').value;
+      const btn = document.getElementById('withdrawBtn');
+      if (Math.round(parseFloat(amount) * 100) > currentBalance) {
+        showToast('That exceeds your available balance', 'error');
+        return;
+      }
+      btn.disabled = true; btn.textContent = 'Processing…';
+      try {
+        const data = await api('/user/withdraw', { method: 'POST', body: { amount } });
+        currentBalance = data.new_balance_cents;
+        document.getElementById('withdrawHint').textContent = `Available balance: ${formatMoney(currentBalance)}`;
+        showToast(`${formatMoney(Math.round(parseFloat(amount)*100))} withdrawn`, 'success');
+        document.getElementById('withdrawForm').reset();
+      } catch (err) { showToast(err.message, 'error'); }
+      finally { btn.disabled = false; btn.textContent = 'Withdraw'; }
+    });
+
+    document.getElementById('addMethodBtn').addEventListener('click', () => {
+      document.getElementById('addMethodOverlay').style.display = 'flex';
+    });
+    document.getElementById('cancelMethodBtn').addEventListener('click', () => {
+      document.getElementById('addMethodOverlay').style.display = 'none';
+    });
+    document.getElementById('addMethodForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await api('/user/payment-methods', {
+          method: 'POST',
+          body: {
+            type: document.getElementById('methodType').value,
+            label: document.getElementById('methodLabel').value,
+            last4: document.getElementById('methodLast4').value
+          }
+        });
+        document.getElementById('addMethodOverlay').style.display = 'none';
+        document.getElementById('addMethodForm').reset();
+        showToast('Payment method added', 'success');
+        loadMethods();
+      } catch (err) { showToast(err.message, 'error'); }
+    });
+
+    document.getElementById('logoutBtn').addEventListener('click', (e) => { e.preventDefault(); logout(); });
+    load();
+  </script>
+</body>
+</html>

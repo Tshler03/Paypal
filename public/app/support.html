@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Support — PayClone</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand-mark"><span class="dot"></span> PayClone</div>
+      <nav class="nav-links">
+        <a href="/app/dashboard.html" class="nav-link">⌂ Dashboard</a>
+        <a href="/app/send.html" class="nav-link">↗ Send money</a>
+        <a href="/app/transactions.html" class="nav-link">≡ Transactions</a>
+        <a href="/app/wallet.html" class="nav-link">▢ Wallet</a>
+        <a href="/app/support.html" class="nav-link active">◎ Support</a>
+      </nav>
+      <div class="sidebar-footer">
+        <div id="userInfo" style="color:rgba(250,248,243,0.6); font-size:13px; margin-bottom:10px;"></div>
+        <a href="#" id="logoutBtn" class="nav-link" style="color:rgba(250,248,243,0.6);">⏻ Log out</a>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <div class="flex-between">
+        <div>
+          <h1 class="page-title">Support</h1>
+          <p class="page-sub">Raise a ticket and our team will get back to you.</p>
+        </div>
+        <button class="btn btn-primary" id="newTicketBtn">+ New ticket</button>
+      </div>
+
+      <div class="card-flat" id="ticketsList">
+        <div class="empty-state"><div class="spinner"></div></div>
+      </div>
+    </main>
+  </div>
+
+  <div class="modal-overlay" id="newTicketOverlay" style="display:none;">
+    <div class="modal">
+      <h3 style="margin:0 0 16px;">New support ticket</h3>
+      <form id="newTicketForm">
+        <div class="field">
+          <label>Subject</label>
+          <input type="text" id="subject" placeholder="e.g. Payment didn't arrive" required>
+        </div>
+        <div class="field">
+          <label>Message</label>
+          <textarea id="message" rows="4" placeholder="Describe the issue…" required></textarea>
+        </div>
+        <div style="display:flex; gap:10px;">
+          <button type="button" class="btn btn-ghost btn-block" id="cancelTicketBtn">Cancel</button>
+          <button type="submit" class="btn btn-primary btn-block">Submit</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="api.js"></script>
+  <script>
+    requireAuth();
+
+    async function load() {
+      try {
+        const { user } = await api('/user/me');
+        document.getElementById('userInfo').innerHTML = `<strong style="color:white;">${user.full_name}</strong><br>${user.email}`;
+        const { tickets } = await api('/user/tickets');
+        render(tickets);
+      } catch (err) {
+        if (err.message.includes('Invalid or expired')) { logout(); return; }
+        showToast(err.message, 'error');
+      }
+    }
+
+    function render(tickets) {
+      const box = document.getElementById('ticketsList');
+      if (!tickets.length) {
+        box.innerHTML = `<div class="empty-state"><div class="icon">🎫</div>No tickets yet. Open one if something's not working.</div>`;
+        return;
+      }
+      box.innerHTML = tickets.map(t => `
+        <div style="padding:16px 0; border-bottom:1px solid var(--line);">
+          <div class="flex-between">
+            <strong style="font-size:14.5px;">${escapeHtml(t.subject)}</strong>
+            ${statusBadge(t.status)}
+          </div>
+          <p style="font-size:13.5px; color:#6B6552; margin:6px 0 4px;">${escapeHtml(t.message)}</p>
+          <span style="font-size:12px; color:#A8A28F;">Opened ${formatDate(t.created_at)}</span>
+        </div>
+      `).join('');
+    }
+
+    function statusBadge(status) {
+      const map = {
+        open: 'badge-amber', in_progress: 'badge-green', resolved: 'badge-gray', closed: 'badge-gray'
+      };
+      return `<span class="badge ${map[status] || 'badge-gray'}">${status.replace('_',' ')}</span>`;
+    }
+
+    function escapeHtml(s) {
+      const div = document.createElement('div');
+      div.textContent = s;
+      return div.innerHTML;
+    }
+
+    document.getElementById('newTicketBtn').addEventListener('click', () => {
+      document.getElementById('newTicketOverlay').style.display = 'flex';
+    });
+    document.getElementById('cancelTicketBtn').addEventListener('click', () => {
+      document.getElementById('newTicketOverlay').style.display = 'none';
+    });
+    document.getElementById('newTicketForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await api('/user/tickets', {
+          method: 'POST',
+          body: { subject: document.getElementById('subject').value, message: document.getElementById('message').value }
+        });
+        document.getElementById('newTicketOverlay').style.display = 'none';
+        document.getElementById('newTicketForm').reset();
+        showToast('Ticket submitted', 'success');
+        load();
+      } catch (err) { showToast(err.message, 'error'); }
+    });
+
+    document.getElementById('logoutBtn').addEventListener('click', (e) => { e.preventDefault(); logout(); });
+    load();
+  </script>
+</body>
+</html>

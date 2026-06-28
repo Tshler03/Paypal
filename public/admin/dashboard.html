@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dashboard — PayClone Admin</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand-mark">PayClone <span class="tag">ADMIN</span></div>
+      <div class="nav-section-label">Overview</div>
+      <a href="/admin/dashboard.html" class="nav-link active">⌂ Dashboard</a>
+      <div class="nav-section-label">Operations</div>
+      <a href="/admin/users.html" class="nav-link">◯ Users</a>
+      <a href="/admin/transactions.html" class="nav-link">≡ Transactions</a>
+      <a href="/admin/tickets.html" class="nav-link">◎ Support tickets <span class="nav-badge" id="ticketBadge" style="display:none;"></span></a>
+      <div class="nav-section-label">System</div>
+      <a href="/admin/audit-log.html" class="nav-link">▤ Audit log</a>
+      <a href="/admin/admins.html" class="nav-link">⚙ Admin team</a>
+      <div class="sidebar-footer">
+        <div id="adminInfo" style="font-size:12.5px; color:#8B92A0; margin-bottom:10px;"></div>
+        <a href="#" id="logoutBtn" class="nav-link">⏻ Sign out</a>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <h1 class="page-title">Dashboard</h1>
+      <p class="page-sub">Live overview of platform activity.</p>
+
+      <div class="stat-grid" id="statGrid">
+        <div class="stat-tile"><div class="empty-state" style="padding:10px;"><div class="spinner"></div></div></div>
+      </div>
+
+      <div class="flex-between mt-28" style="margin-bottom:12px;">
+        <h3 style="margin:0; font-size:15.5px;">Recent transactions</h3>
+        <a href="/admin/transactions.html" style="font-size:13px; color:var(--accent-500); font-weight:600;">View all →</a>
+      </div>
+      <div class="card-flat" id="recentTx">
+        <div class="empty-state"><div class="spinner"></div></div>
+      </div>
+    </main>
+  </div>
+
+  <script src="api.js"></script>
+  <script>
+    requireAuth();
+    const admin = getAdmin();
+    if (admin) document.getElementById('adminInfo').innerHTML = `<strong style="color:#fff;">${admin.name}</strong><br>${admin.role.replace('_',' ')}`;
+
+    async function load() {
+      try {
+        const stats = await api('/dashboard/stats');
+        renderStats(stats);
+        renderRecent(stats.recent_transactions);
+        if (stats.open_tickets > 0) {
+          const b = document.getElementById('ticketBadge');
+          b.textContent = stats.open_tickets;
+          b.style.display = 'inline-flex';
+        }
+      } catch (err) {
+        if (err.message.includes('Invalid or expired')) { logout(); return; }
+        showToast(err.message, 'error');
+      }
+    }
+
+    function renderStats(s) {
+      const grid = document.getElementById('statGrid');
+      grid.innerHTML = `
+        <div class="stat-tile">
+          <p class="stat-label">Total balance held</p>
+          <p class="stat-value">${formatMoney(s.total_balance_cents)}</p>
+          <p class="stat-sub">${s.users.total} accounts</p>
+        </div>
+        <div class="stat-tile">
+          <p class="stat-label">24h volume</p>
+          <p class="stat-value">${formatMoney(s.volume_24h_cents)}</p>
+          <p class="stat-sub">7d: ${formatMoney(s.volume_7d_cents)}</p>
+        </div>
+        <div class="stat-tile">
+          <p class="stat-label">Transactions</p>
+          <p class="stat-value">${s.total_transactions.toLocaleString()}</p>
+          <p class="stat-sub">all time</p>
+        </div>
+        <div class="stat-tile">
+          <p class="stat-label">Open tickets</p>
+          <p class="stat-value">${s.open_tickets}</p>
+          <p class="stat-sub">${s.users.suspended} suspended · ${s.users.banned} banned</p>
+        </div>
+      `;
+    }
+
+    function renderRecent(txs) {
+      const box = document.getElementById('recentTx');
+      if (!txs.length) { box.innerHTML = `<div class="empty-state">No transactions yet.</div>`; return; }
+      box.innerHTML = `<table>
+        <thead><tr><th>Reference</th><th>From</th><th>To</th><th>Type</th><th>Date</th><th style="text-align:right;">Amount</th></tr></thead>
+        <tbody>${txs.map(t => `
+          <tr>
+            <td class="mono">${t.reference}</td>
+            <td>${t.sender_email || '<span style="color:#9AA0AB;">external</span>'}</td>
+            <td>${t.receiver_email || '<span style="color:#9AA0AB;">external</span>'}</td>
+            <td style="text-transform:capitalize;">${t.type}</td>
+            <td style="color:var(--graphite-500);">${formatDate(t.created_at)}</td>
+            <td style="text-align:right; font-weight:600;">${formatMoney(t.amount_cents)}</td>
+          </tr>
+        `).join('')}</tbody>
+      </table>`;
+    }
+
+    document.getElementById('logoutBtn').addEventListener('click', (e) => { e.preventDefault(); logout(); });
+    load();
+  </script>
+</body>
+</html>
